@@ -1,76 +1,145 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:alarm/alarm.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/settings_manager.dart';
 
-class AlarmRingingScreen extends StatelessWidget {
-  final AlarmSettings alarmSettings;
-  const AlarmRingingScreen({super.key, required this.alarmSettings});
+class AlarmRingingScreen extends StatefulWidget {
+  const AlarmRingingScreen({super.key});
 
-  void _stopAlarm(BuildContext context) async {
-    await Alarm.stop(alarmSettings.id);
-    
+  @override
+  State<AlarmRingingScreen> createState() => _AlarmRingingScreenState();
+}
+
+class _AlarmRingingScreenState extends State<AlarmRingingScreen> {
+  List<String> _finishedStudios = [];
+  Timer? _pollingTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _pollFinishedStudios();
+    _pollingTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      _pollFinishedStudios();
+    });
+  }
+
+  Future<void> _pollFinishedStudios() async {
     final prefs = await SharedPreferences.getInstance();
-    final studioName = alarmSettings.notificationSettings.body;
-    await prefs.remove('waktuSelesai_$studioName');
-    await prefs.remove('waktuMulai_$studioName');
+    final now = DateTime.now();
+    final finished = <String>[];
     
-    if (context.mounted) {
+    for (final studio in SettingsManager.studios.value) {
+      final endTimeStr = prefs.getString('waktuSelesai_$studio');
+      if (endTimeStr != null) {
+        final endTime = DateTime.parse(endTimeStr);
+        // If end time is in the past, or very close (with a small buffer), it's finished
+        if (endTime.isBefore(now) || endTime.isAtSameMomentAs(now)) {
+          finished.add(studio);
+        }
+      }
+    }
+    
+    if (mounted) {
+      setState(() {
+        _finishedStudios = finished;
+      });
+    }
+  }
+
+  void _stopAlarms() async {
+    final prefs = await SharedPreferences.getInstance();
+    
+    // Stop all finished studios and clear their timer data (but keep ringtone config)
+    for (final studio in _finishedStudios) {
+      final id = studio.hashCode.abs();
+      await Alarm.stop(id);
+      await prefs.remove('waktuMulai_$studio');
+      await prefs.remove('waktuSelesai_$studio');
+    }
+    
+    // As a fail-safe, stop any other currently ringing alarms
+    final alarms = await Alarm.getAlarms();
+    for (final a in alarms) {
+      if (await Alarm.isRinging(a.id)) {
+        await Alarm.stop(a.id);
+      }
+    }
+    
+    if (mounted) {
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
   }
 
   @override
+  void dispose() {
+    _pollingTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final studioName = alarmSettings.notificationSettings.body;
     return Scaffold(
       backgroundColor: Colors.red.shade900,
       body: SafeArea(
         child: GestureDetector(
           onVerticalDragUpdate: (details) {
             if (details.primaryDelta! < -20) {
-              _stopAlarm(context);
+              _stopAlarms();
             }
           },
           child: Container(
             width: double.infinity,
-            height: double.infinity,
-            color: Colors.transparent,
+            color: Colors.transparent, // Important for gesture detection across the whole screen
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.alarm_on, size: 100, color: Colors.white),
-                const SizedBox(height: 30),
-                Text(
-                  'WAKTU HABIS:',
-                  style: GoogleFonts.poppins(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 2,
-                    color: Colors.white70,
-                  ),
+                const Icon(
+                  Icons.alarm,
+                  size: 100,
+                  color: Colors.white,
                 ),
-                Text(
-                  studioName,
-                  style: GoogleFonts.poppins(
+                const SizedBox(height: 20),
+                const Text(
+                  'WAKTU HABIS',
+                  style: TextStyle(
                     fontSize: 40,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 80),
-                const Icon(Icons.keyboard_double_arrow_up, size: 50, color: Colors.white54),
-                const SizedBox(height: 10),
-                Text(
-                  'SWIPE UP TO DISMISS',
-                  style: GoogleFonts.poppins(
-                    fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: Colors.white54,
+                    color: Colors.white,
                     letterSpacing: 2,
                   ),
                 ),
+                const SizedBox(height: 20),
+                if (_finishedStudios.isEmpty)
+                  const CircularProgressIndicator(color: Colors.white)
+                else
+                  ..._finishedStudios.map((studio) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      studio,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        color: Colors.white70,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  )),
+                const Spacer(),
+                const Icon(
+                  Icons.keyboard_double_arrow_up,
+                  size: 50,
+                  color: Colors.white54,
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'SWIPE UP UNTUK BERHENTI',
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: Colors.white54,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 40),
               ],
             ),
           ),

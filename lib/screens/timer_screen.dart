@@ -4,7 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import 'package:alarm/alarm.dart';
-import 'package:file_picker/file_picker.dart';
+import '../utils/settings_manager.dart';
 
 class TimerScreen extends StatefulWidget {
   final String studioName;
@@ -21,7 +21,6 @@ class _TimerScreenState extends State<TimerScreen> {
   
   DateTime? _startTime;
   DateTime? _endTime;
-  String? _customRingtonePath;
 
   @override
   void initState() {
@@ -33,7 +32,6 @@ class _TimerScreenState extends State<TimerScreen> {
     final prefs = await SharedPreferences.getInstance();
     final startTimeStr = prefs.getString('waktuMulai_${widget.studioName}');
     final endTimeStr = prefs.getString('waktuSelesai_${widget.studioName}');
-    _customRingtonePath = prefs.getString('ringtone_${widget.studioName}');
 
     if (startTimeStr != null && endTimeStr != null) {
       _startTime = DateTime.parse(startTimeStr);
@@ -57,6 +55,8 @@ class _TimerScreenState extends State<TimerScreen> {
           });
         }
       }
+    } else {
+      if (mounted) setState(() {});
     }
   }
 
@@ -131,9 +131,10 @@ class _TimerScreenState extends State<TimerScreen> {
     final alarmSettings = AlarmSettings(
       id: id,
       dateTime: _endTime!,
-      assetAudioPath: _customRingtonePath ?? 'assets/alarm.mp3',
+      assetAudioPath: SettingsManager.globalRingtonePath.value ?? 'assets/alarm.mp3',
       loopAudio: true,
       vibrate: true,
+      allowAlarmOverlap: false,
       volumeSettings: const VolumeSettings.fixed(volume: 0.8),
       notificationSettings: NotificationSettings(
         title: 'Studio Timer',
@@ -142,31 +143,6 @@ class _TimerScreenState extends State<TimerScreen> {
     );
     
     await Alarm.set(alarmSettings: alarmSettings);
-  }
-
-  Future<void> _pickRingtone() async {
-    FilePickerResult? result = await FilePicker.pickFiles(
-      type: FileType.audio,
-    );
-
-    if (result != null && result.files.single.path != null) {
-      setState(() {
-        _customRingtonePath = result.files.single.path;
-      });
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('ringtone_${widget.studioName}', _customRingtonePath!);
-      
-      // Reschedule if active
-      if (_isActive) {
-        _scheduleAlarm();
-      }
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nada dering berhasil diubah')),
-        );
-      }
-    }
   }
 
   String _formatDuration(Duration duration) {
@@ -190,6 +166,8 @@ class _TimerScreenState extends State<TimerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
     return Scaffold(
       appBar: AppBar(title: Text(widget.studioName)),
       body: SafeArea(
@@ -202,10 +180,10 @@ class _TimerScreenState extends State<TimerScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 30),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1E1E1E),
+                  color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: _isActive ? Colors.deepPurpleAccent : Colors.grey.shade800,
+                    color: _isActive ? Colors.deepPurpleAccent : (isDark ? Colors.grey.shade800 : Colors.grey.shade300),
                     width: 2,
                   ),
                   boxShadow: _isActive
@@ -228,7 +206,7 @@ class _TimerScreenState extends State<TimerScreen> {
                       style: GoogleFonts.robotoMono(
                         fontSize: 60,
                         fontWeight: FontWeight.bold,
-                        color: _remainingTime.inMinutes < 5 && _isActive ? Colors.redAccent : Colors.white,
+                        color: _remainingTime.inMinutes < 5 && _isActive ? Colors.redAccent : (isDark ? Colors.white : Colors.black87),
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -237,14 +215,14 @@ class _TimerScreenState extends State<TimerScreen> {
                       children: [
                         Column(
                           children: [
-                            Text('Jam Dimulai', style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
+                            Text('Jam Dimulai', style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey.shade600, fontSize: 12)),
                             const SizedBox(height: 4),
                             Text(_formatTime(_startTime), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                           ],
                         ),
                         Column(
                           children: [
-                            Text('Jam Berakhir', style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
+                            Text('Jam Berakhir', style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey.shade600, fontSize: 12)),
                             const SizedBox(height: 4),
                             Text(_formatTime(_endTime), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                           ],
@@ -264,25 +242,6 @@ class _TimerScreenState extends State<TimerScreen> {
                   _buildAddButton('+1 Jam', () => _addTime(60)),
                 ],
               ),
-              const SizedBox(height: 20),
-              
-              OutlinedButton.icon(
-                onPressed: _pickRingtone,
-                icon: const Icon(Icons.music_note),
-                label: Text(
-                  _customRingtonePath != null 
-                      ? _customRingtonePath!.split('/').last 
-                      : 'Pilih Nada Dering',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.deepPurpleAccent,
-                  side: const BorderSide(color: Colors.deepPurpleAccent),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-
               const Spacer(),
 
               // Tombol Hapus Timer (Hanya muncul jika aktif)
